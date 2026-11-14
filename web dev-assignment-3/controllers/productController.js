@@ -1,137 +1,153 @@
 
 const Product = require("../models/Product");
 
-const asyncHandler = (fn) => (req, res, next) => {
-    Promise.resolve(fn(req, res, next)).catch(next);
+// Create Product
+exports.createProduct = async (req, res, next) => {
+    try {
+        const product = await Product.create(req.body);
+        res.status(201).json(product);
+    } catch (err) {
+        next(err);
+    }
 };
 
-// Create Product
-exports.createProduct = asyncHandler(async (req, res) => {
-    const product = await Product.create(req.body);
-    res.status(201).json(product);
-});
+// Get All Products
+exports.getProducts = async (req, res, next) => {
+    try {
+        let filter = {};
 
-// Get All Products with Filter, Sort and Pagination
-exports.getProducts = asyncHandler(async (req, res) => {
-    const filter = {};
+        if (req.query.category) {
+            filter.category = req.query.category;
+        }
 
-    if (req.query.category) {
-        filter.category = req.query.category;
+        let sort = req.query.sort || "name";
+        let order = req.query.order === "desc" ? -1 : 1;
+
+        let page = Number(req.query.page) || 1;
+        let limit = Number(req.query.limit) || 10;
+
+        const products = await Product.find(filter)
+            .sort({ [sort]: order })
+            .skip((page - 1) * limit)
+            .limit(limit);
+
+        res.status(200).json(products);
+    } catch (err) {
+        next(err);
     }
+};
 
-    const sort = req.query.sort || "name";
-    const order = req.query.order === "desc" ? -1 : 1;
+// Get Product by ID
+exports.getProduct = async (req, res, next) => {
+    try {
+        const product = await Product.findById(req.params.id);
 
-    const page = Number(req.query.page) || 1;
-    const limit = Number(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
+        if (!product) {
+            return res.status(404).send("Product Not Found");
+        }
 
-    const products = await Product.find(filter)
-        .sort({ [sort]: order })
-        .skip(skip)
-        .limit(limit);
-
-    res.json(products);
-});
-
-// Get Single Product
-exports.getProduct = asyncHandler(async (req, res) => {
-    const product = await Product.findById(req.params.id);
-
-    if (!product) {
-        return res.status(404).json({
-            message: "Product not found"
-        });
+        res.status(200).json(product);
+    } catch (err) {
+        next(err);
     }
-
-    res.json(product);
-});
+};
 
 // Update Product
-exports.updateProduct = asyncHandler(async (req, res) => {
-    const product = await Product.findByIdAndUpdate(
-        req.params.id,
-        req.body,
-        { new: true, runValidators: true }
-    );
+exports.updateProduct = async (req, res, next) => {
+    try {
+        const product = await Product.findByIdAndUpdate(
+            req.params.id,
+            req.body,
+            { returnDocument: "after", runValidators: true }
+        );
 
-    if (!product) {
-        return res.status(404).json({
-            message: "Product not found"
-        });
+        if (!product) {
+            return res.status(404).send("Product Not Found");
+        }
+
+        res.status(200).json(product);
+    } catch (err) {
+        next(err);
     }
-
-    res.json(product);
-});
+};
 
 // Delete Product
-exports.deleteProduct = asyncHandler(async (req, res) => {
-    const product = await Product.findByIdAndDelete(req.params.id);
+exports.deleteProduct = async (req, res, next) => {
+    try {
+        const product = await Product.findByIdAndDelete(req.params.id);
 
-    if (!product) {
-        return res.status(404).json({
-            message: "Product not found"
-        });
+        if (!product) {
+            return res.status(404).send("Product Not Found");
+        }
+
+        res.status(200).send("Product Deleted Successfully");
+    } catch (err) {
+        next(err);
     }
-
-    res.json({ message: "Product deleted" });
-});
+};
 
 // Low Stock Report
-exports.lowStockReport = asyncHandler(async (req, res) => {
-    const products = await Product.find({
-        $expr: { $lte: ["$quantity", "$reorderLevel"] }
-    });
+exports.lowStockReport = async (req, res, next) => {
+    try {
+        const products = await Product.find({
+            $expr: { $lte: ["$quantity", "$reorderLevel"] }
+        });
 
-    res.json(products);
-});
+        res.status(200).json(products);
+    } catch (err) {
+        next(err);
+    }
+};
 
 // Category Summary
-exports.categorySummary = asyncHandler(async (req, res) => {
-    const summary = await Product.aggregate([
-        {
-            $group: {
-                _id: "$category",
-                totalQuantity: { $sum: "$quantity" },
-                totalValue: {
-                    $sum: { $multiply: ["$price", "$quantity"] }
+exports.categorySummary = async (req, res, next) => {
+    try {
+        const summary = await Product.aggregate([
+            {
+                $group: {
+                    _id: "$category",
+                    totalQuantity: { $sum: "$quantity" },
+                    totalValue: {
+                        $sum: { $multiply: ["$price", "$quantity"] }
+                    }
                 }
             }
-        }
-    ]);
+        ]);
 
-    res.json(summary);
-});
+        res.status(200).json(summary);
+    } catch (err) {
+        next(err);
+    }
+};
 
 // Stock Adjustment
-exports.adjustStock = asyncHandler(async (req, res) => {
-    const product = await Product.findById(req.params.id);
+exports.adjustStock = async (req, res, next) => {
+    try {
+        const product = await Product.findById(req.params.id);
 
-    if (!product) {
-        return res.status(404).json({
-            message: "Product not found"
+        if (!product) {
+            return res.status(404).send("Product Not Found");
+        }
+
+        let adjustment = Number(req.body.adjustment);
+
+        if (!Number.isFinite(adjustment) || adjustment === 0) {
+            return res.status(400).send("Enter a valid adjustment");
+        }
+
+        if (product.quantity + adjustment < 0) {
+            return res.status(400).send("Insufficient Stock");
+        }
+
+        product.quantity = product.quantity + adjustment;
+
+        await product.save();
+
+        res.status(200).json({
+            message: "Stock Updated Successfully",
+            product: product
         });
+    } catch (err) {
+        next(err);
     }
-
-    const adjustment = Number(req.body.adjustment);
-
-    if (!Number.isFinite(adjustment) || adjustment === 0) {
-        return res.status(400).json({
-            message: "Enter a valid adjustment"
-        });
-    }
-
-    if (product.quantity + adjustment < 0) {
-        return res.status(400).json({
-            message: "Insufficient stock"
-        });
-    }
-
-    product.quantity += adjustment;
-    await product.save();
-
-    res.json({
-        message: "Stock updated successfully",
-        product
-    });
-});
+};
