@@ -1,0 +1,79 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Secure Connect Chat</title>
+</head>
+<body>
+    <h2>Secure Connect - Real Time Chat</h2>
+
+    <input type="text" id="token" placeholder="Paste JWT Token">
+    <button onclick="connectChat()">Connect</button>
+
+    <br><br>
+
+    <input type="text" id="message" placeholder="Enter your message">
+    <button onclick="sendMessage()">Send</button>
+
+    <h3>Chat Messages</h3>
+    <div id="messages"></div>
+
+    <script src="http://localhost:3000/socket.io/socket.io.js"></script>
+
+    <script>
+        let socket;
+
+        function connectChat() {
+            const token = document.getElementById("token").value.trim();
+
+            socket = io("http://localhost:3000", {
+                auth: { token: token }
+            });
+
+            socket.on("connect", () => {
+                addMessage("Connected successfully!");
+                socket.emit("joinRoom", "general");
+            });
+
+            socket.on("connect_error", (error) => {
+                addMessage("Connection error: " + error.message);
+            });
+
+            socket.on("joinedRoom", (data) => {
+                addMessage(data.message);
+            });
+
+            socket.on("newMessage", (data) => {
+                addMessage(data.username + ": " + data.message);
+            });
+        }
+
+        function sendMessage() {
+            const message = document.getElementById("message").value.trim();
+
+            if (!socket || !socket.connected) {
+                alert("Connect first!");
+                return;
+            }
+
+            if (!message) {
+                alert("Enter a message!");
+                return;
+            }
+
+            socket.emit("chatMessage", {
+                room: "general",
+                message: message
+            });
+
+            document.getElementById("message").value = "";
+        }
+
+        function addMessage(message) {
+            const p = document.createElement("p");
+            p.textContent = message;
+            document.getElementById("messages").appendChild(p);
+        }
+    </script>
+</body>
+</html>
